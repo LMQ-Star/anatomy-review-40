@@ -17,9 +17,10 @@ const TYPE_DESC = {
 };
 const TYPE_ICON = { single:'◉', multi:'☑', judge:'⚖', fill:'▭', term:'❖', short:'✎', mix:'✦' };
 const CHAPTERS = ['运动系统','内脏学','脉管系统','感觉器','神经系统'];
-const ORIGINS = ['资料原题','资料改写','拓展','自动拓展'];
-function originLabel(o){ return o==='拓展' ? '人工拓展' : (o||'资料原题'); }
-function originClass(o){ return o==='资料原题' ? 'good' : (o==='自动拓展' ? 'warn' : 'soft'); }
+const ORIGINS = ['资料原题','资料改写','拓展','自动拓展·资料','自动拓展·教材原文'];
+const ORIGIN_LABEL = {'拓展':'人工拓展','自动拓展·资料':'自动拓展（资料）','自动拓展·教材原文':'自动拓展（教材原文）'};
+function originLabel(o){ return ORIGIN_LABEL[o] || o || '资料原题'; }
+function originClass(o){ return o==='资料原题' ? 'good' : (String(o||'').startsWith('自动拓展') ? 'warn' : 'soft'); }
 const STORE_KEY = 'anatomy_review_v1';
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
@@ -63,6 +64,7 @@ function defaultState(){
     usage:{ totalSec:0, byDay:{} },
     attempts:[], wrong:{}, mastered:0,
     current:null, lastResult:null, lastMock:null, mockHistory:[],
+    plan:{ round:1, seen:{}, done:false },
     pomodoro:{ running:false, phase:'focus', remaining:25*60, focusMin:25, breakMin:5, endsAt:0, completed:0, totalFocusSec:0 },
     createdAt:Date.now()
   };
@@ -80,6 +82,8 @@ function loadState(){
     out.wrong = out.wrong || {};
     out.attempts = Array.isArray(out.attempts) ? out.attempts : [];
     out.mockHistory = Array.isArray(out.mockHistory) ? out.mockHistory : [];
+    out.plan = Object.assign({ round:1, seen:{}, done:false }, out.plan||{});
+    out.plan.seen = out.plan.seen || {};
     if(!out.examDate) out.examDate = (META.examDate||'2026-12-23');
     return out;
   }catch(e){ return defaultState(); }
@@ -258,6 +262,54 @@ function fallbackCopy(text){
   document.body.removeChild(ta);
 }
 
+// 三轮资料原题计划
+function planActive(){ return !!(state.plan && !state.plan.done); }
+function sourceOriginalCount(){ return ITEMS.filter(x=>x.origin==='资料原题').length; }
+function planSeenCount(){ const p=state.plan&&state.plan.seen||{}; return ITEMS.filter(x=>x.origin==='资料原题' && p[x.id]).length; }
+function pickBalanced(pool, limit){
+  const byType={}; TYPE_LIST.forEach(t=>byType[t]=shuffle(pool.filter(x=>x.type===t)));
+  const out=[]; let guard=0;
+  while(out.length<limit && guard<200){
+    let added=false;
+    for(const t of TYPE_LIST){
+      if(out.length>=limit) break;
+      if(byType[t]&&byType[t].length){ out.push(byType[t].shift()); added=true; }
+    }
+    if(!added) break; guard++;
+  }
+  return out;
+}
+function markPlanSeen(item){
+  const p=state.plan; if(!p || p.done || item.origin!=='资料原题') return;
+  p.seen = p.seen || {};
+  if(p.seen[item.id]) return;
+  p.seen[item.id]=true;
+  const total=sourceOriginalCount();
+  const seen=planSeenCount();
+  if(seen>=total){
+    if(p.round>=3){
+      p.round=3; p.done=true; p.seen={}; persist();
+      toast('三轮资料原题已完成！现在可以做资料改写、人工拓展和自动拓展了');
+    }else{
+      const finished=p.round; p.round=finished+1; p.seen={}; persist();
+      toast('第 '+finished+' 轮完成，进入第 '+p.round+' 轮（仍只做资料原题）');
+    }
+  }else persist();
+}
+function startPlanRound(){
+  if(!planActive()){ toast('三轮计划已完成'); return; }
+  if(session){
+    if(session.plan){ view={name:'quiz'}; render(); return; }
+    if(!confirm('还有未完成的练习，重新开始三轮计划会放弃它，确定继续吗？')) return;
+  }
+  const src=ITEMS.filter(x=>x.origin==='资料原题');
+  const seen=state.plan.seen||{};
+  const rem=src.filter(x=>!seen[x.id]);
+  if(!rem.length){ toast('本轮已经全部复习完'); return; }
+  const picked=pickBalanced(rem,20);
+  startSession({type:'mix', chapter:'全部', ids:picked.map(x=>x.id), mode:'practice', origin:'资料原题', plan:true});
+}
+
 // 统计
 function computeStats(){
   const attempts = state.attempts || [];
@@ -366,6 +418,14 @@ function renderHome(){
     curBtn = session.mode === 'mock' ? '继续模拟考' : '继续上次：' + typeName(session.type) + ' · 第 ' + (session.idx+1) + '/' + session.queue.length + ' 题';
   }
   const summary = buildSummary();
+  const planOn = planActive();
+  const planTotal = sourceOriginalCount(), planSeen = planSeenCount();
+  const planCard = planOn ? `<section class="card" style="border-color:var(--accent)">
+    <div class="section-head"><h2>三轮复习 · 第 ${state.plan.round}/3 轮</h2><span class="pill">只做资料原题</span></div>
+    <p class="small muted" style="margin-top:8px">前三轮只复习资料原题，每轮 ${planTotal} 道；完成本轮后自动进入下一轮。</p>
+    <div class="bar-row" style="margin-top:10px"><span class="name">本轮进度</span><div class="bar-track"><i style="width:${Math.min(100,planSeen/planTotal*100)}%"></i></div><span class="val">${planSeen}/${planTotal}</span></div>
+    <div class="btn-row" style="margin-top:12px"><button class="btn primary" id="planStart">继续第 ${state.plan.round} 轮</button><button class="btn ghost small" id="planSkip">跳过计划</button></div>
+  </section>` : `<section class="card" style="border-color:var(--good)"><div class="section-head"><h2>三轮复习已完成 🎉</h2><span class="pill good">已解锁全部题库</span></div><p class="small muted" style="margin-top:6px">接下来可以刷资料改写、人工拓展、自动拓展（资料/教材原文）。</p><button class="btn primary block" id="planDoneGo" style="margin-top:10px">去刷题</button></section>`;
   main.innerHTML = `
   <div class="page">
     <section class="hero">
@@ -384,6 +444,8 @@ function renderHome(){
       <button class="btn light block" id="heroAction">${esc(curBtn)}</button>
     </section>
 
+    ${planCard}
+
     <section class="card flat">
       <div class="section-head"><h2>今天</h2><span class="link" id="goStats">看统计 →</span></div>
       <div class="today-row" style="margin-top:10px">
@@ -400,7 +462,7 @@ function renderHome(){
     </section>
 
     <div class="quick-grid">
-      <button class="quick" id="qMix"><span class="q-ico">✦</span><span><b>混合复习</b><small>6 种题型随机穿插</small></span></button>
+      <button class="quick" id="qMix"><span class="q-ico">✦</span><span><b>${planOn ? '第 '+state.plan.round+' 轮资料原题' : '混合复习'}</b><small>${planOn ? '三轮计划：只做资料原题' : '6 种题型随机穿插'}</small></span></button>
       <button class="quick" id="qMock"><span class="q-ico">◎</span><span><b>模拟考 100 分</b><small>40 分及格，按真实卷面</small></span></button>
       <button class="quick" id="qWrong"><span class="q-ico">✕</span><span><b>错题重练</b><small>${s.wrongCount ? s.wrongCount + ' 题待订正' : '暂时没有错题'}</small></span></button>
       <button class="quick" id="qPomo"><span class="q-ico">◷</span><span><b>番茄钟</b><small id="pomoQuickSub">${(state.pomodoro&&state.pomodoro.focusMin)||25} 分钟专注 + ${(state.pomodoro&&state.pomodoro.breakMin)||5} 分钟休息</small></span></button>
@@ -432,11 +494,14 @@ function renderHome(){
   });
   const examPill = $('.hero-top .pill.soft');
   if(examPill && !state.examDate) examPill.addEventListener('click', ()=>{ view={name:'me'}; render(); });
-  $('#qMix').addEventListener('click', ()=>startRandom(20));
+  $('#qMix').addEventListener('click', ()=>{ if(planActive()) startPlanRound(); else startRandom(20); });
   $('#qPomo').addEventListener('click', ()=>{ view={name:'focus'}; render(); });
   $('#qSmart').addEventListener('click', ()=>startSmart(20));
   $('#qMock').addEventListener('click', ()=>startMock());
   $('#qWrong').addEventListener('click', ()=>{ view={name:'wrong'}; render(); });
+  const ps=$('#planStart'); if(ps) ps.addEventListener('click', ()=>startPlanRound());
+  const pk=$('#planSkip'); if(pk) pk.addEventListener('click', ()=>{ if(confirm('跳过三轮计划会解锁全部题库，确定吗？')){ state.plan.done=true; state.plan.seen={}; persist(); render(); toast('已跳过三轮计划'); } });
+  const pg=$('#planDoneGo'); if(pg) pg.addEventListener('click', ()=>{ view={name:'practice'}; render(); });
   $('#qNotes').addEventListener('click', ()=>{ view={name:'notes'}; render(); });
   $('#goStats').addEventListener('click', ()=>{ view={name:'stats'}; render(); });
   $('#goStats2').addEventListener('click', ()=>{ view={name:'stats'}; render(); });
@@ -483,7 +548,7 @@ function renderFocus(){
   $('#focusBack').addEventListener('click', ()=>{ view={name:'home'}; render(); });
   $('#focusHome').addEventListener('click', ()=>{ view={name:'home'}; render(); });
   $('#focusGoPractice').addEventListener('click', ()=>{ view={name:'practice'}; render(); });
-  $('#focusMix').addEventListener('click', ()=>startRandom(20));
+  $('#focusMix').addEventListener('click', ()=>{ if(planActive()) startPlanRound(); else startRandom(20); });
   $('#pomoToggle').addEventListener('click', ()=>{ const q=state.pomodoro; if(q.running) pausePomo(); else startPomo(); });
   $('#pomoReset').addEventListener('click', ()=>{ if(confirm('重置本轮番茄钟？已完成次数会保留。')) resetPomo(); });
   $$('[data-focus-min]').forEach(b=>b.addEventListener('click', ()=>{
@@ -497,7 +562,8 @@ function renderFocus(){
 
 // 刷题菜单
 function renderPracticeMenu(){
-  const of = x => menuSel.origin==='全部' || x.origin===menuSel.origin;
+  const planOn = planActive();
+  const of = x => planOn ? x.origin==='资料原题' : (menuSel.origin==='全部' || x.origin===menuSel.origin);
   const inChapter = ITEMS.filter(x=>(menuSel.chapter==='全部'||x.chapter===menuSel.chapter) && of(x));
   const types = TYPE_LIST.map(t=>{
     const count = inChapter.filter(x=>x.type===t).length;
@@ -513,6 +579,7 @@ function renderPracticeMenu(){
     <h2 style="font-size:24px;letter-spacing:-.3px">刷题</h2>
     <p class="muted small">先选题型，再选章节。做错的题会自动进错题本，做对后自动移出。</p>
     <div class="type-grid">${mixCard}${types}</div>
+    ${planOn?'<div class="card flat small" style="border-color:var(--accent)">三轮计划进行中：当前只显示资料原题；完成三轮后解锁其他来源。<button class="btn small ghost" id="planSkip2" style="margin-left:6px">跳过计划</button></div>':''}
     <div>
       <div class="section-head"><h2>章节</h2><span class="small muted">${chapterCount} 题可选</span></div>
       <div class="chips" style="margin-top:9px">
@@ -522,7 +589,7 @@ function renderPracticeMenu(){
     <div>
       <div class="section-head"><h2>来源</h2><span class="small muted">资料题 / 改写 / 拓展</span></div>
       <div class="chips" style="margin-top:9px">
-        ${['全部',...ORIGINS].map(o=>`<button class="chip ${menuSel.origin===o?'active':''}" data-origin="${esc(o)}">${esc(originLabel(o))}</button>`).join('')}
+        ${(planOn?['资料原题']:['全部',...ORIGINS]).map(o=>`<button class="chip ${(planOn?o==='资料原题':menuSel.origin===o)?'active':''}" data-origin="${esc(o)}">${esc(originLabel(o))}</button>`).join('')}
       </div>
     </div>
     <div class="card start-card">
@@ -530,7 +597,7 @@ function renderPracticeMenu(){
         ${[10,20,'all'].map(n=>`<button class="${menuSel.count===n?'active':''}" data-count="${n}">${n==='all'?'全部':n}</button>`).join('')}
       </div></div>
       <div class="start-line"><span>出题顺序</span><label style="display:flex;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="shuffleToggle" class="switch" ${state.shuffle?'checked':''}><span class="small muted">随机</span></label></div>
-      <div class="start-line"><span>当前选择</span><b>${typeName(menuSel.type)} · ${esc(menuSel.chapter)} · ${esc(menuSel.origin)} · ${avail} 题</b></div>
+      <div class="start-line"><span>当前选择</span><b>${typeName(menuSel.type)} · ${esc(menuSel.chapter)} · ${esc(planOn?'资料原题':originLabel(menuSel.origin))} · ${avail} 题</b></div>
       <button class="btn primary block" id="startPractice">开始练习</button>
       <button class="btn block" id="mixedStart">混合 20 题（选择/判断/填空等）</button>
       <button class="btn block" id="smartStart">智能组卷 20 题（错题和薄弱点优先）</button>
@@ -541,6 +608,7 @@ function renderPracticeMenu(){
   $$('[data-type]').forEach(b=>b.addEventListener('click', ()=>{ menuSel.type=b.dataset.type; renderPracticeMenu(); }));
   $$('[data-chapter]').forEach(b=>b.addEventListener('click', ()=>{ menuSel.chapter=b.dataset.chapter; renderPracticeMenu(); }));
   $$('[data-origin]').forEach(b=>b.addEventListener('click', ()=>{ menuSel.origin=b.dataset.origin; renderPracticeMenu(); }));
+  const ps2=$('#planSkip2'); if(ps2) ps2.addEventListener('click', ()=>{ if(confirm('跳过三轮计划会解锁全部题库，确定吗？')){ state.plan.done=true; state.plan.seen={}; persist(); renderPracticeMenu(); toast('已跳过三轮计划'); } });
   $$('[data-count]').forEach(b=>b.addEventListener('click', ()=>{ menuSel.count = b.dataset.count==='all' ? 'all' : Number(b.dataset.count); renderPracticeMenu(); }));
   const st=$('#shuffleToggle'); if(st) st.addEventListener('change', ()=>{ state.shuffle=st.checked; persist(); });
   $('#startPractice').addEventListener('click', ()=>startPractice());
@@ -555,6 +623,7 @@ function startPractice(){
   startSession({type, chapter, limit, mode:'practice', origin:menuSel.origin});
 }
 function startRandom(n=20, origin='全部'){
+  if(planActive()) origin='资料原题';
   if(session && !confirm('还有未完成的练习，重新开始会放弃它，确定继续吗？')) return;
   const pool = ITEMS.filter(x=>origin==='全部'||x.origin===origin);
   const byType = {};
@@ -577,7 +646,7 @@ function startSmart(n=20){
   const attempted = new Set((state.attempts||[]).map(a=>a.q));
   const wrongSet = new Set(Object.keys(state.wrong||{}));
   const weak = new Set(s.chapters.filter(x=>x.acc!==null && x.n>=2 && x.acc<0.75).map(x=>x.ch));
-  const flow = ITEMS.filter(x=>x.origin!=='自动拓展');
+  const flow = planActive() ? ITEMS.filter(x=>x.origin==='资料原题') : ITEMS.filter(x=>!String(x.origin||'').startsWith('自动拓展'));
   const pool = (flow.length ? flow : ITEMS).slice(); const picked=[];
   while(picked.length<n && pool.length){
     let total=0; const weights = pool.map(x=>{
@@ -595,14 +664,18 @@ function startSmart(n=20){
   startSession({type:'mix', chapter:'全部', ids:picked.map(x=>x.id), mode:'practice'});
 }
 function startWrong(){
-  const ids = Object.keys(state.wrong||{}).filter(id=>BY_ID.has(id));
+  const ids = Object.keys(state.wrong||{}).filter(id=>BY_ID.has(id) && (!planActive() || (BY_ID.get(id)||{}).origin==='资料原题'));
   if(!ids.length){ toast('错题本是空的'); return; }
   if(session && !confirm('还有未完成的练习，重新开始会放弃它，确定继续吗？')) return;
   startSession({type:'mix', chapter:'全部', ids: ids.slice(0,50), mode:'practice'});
 }
 function startSession(opts){
-  const {type='single', chapter='全部', limit=20, ids=null, mode='practice', origin='全部'} = opts;
+  let {type='single', chapter='全部', limit=20, ids=null, mode='practice', origin='全部', plan=false} = opts;
   let list;
+  if(planActive()){
+    origin='资料原题';
+    if(ids) ids=ids.filter(id=>{ const it=BY_ID.get(id); return it && it.origin==='资料原题'; });
+  }
   if(ids){ list = ids.map(id=>BY_ID.get(id)).filter(Boolean); }
   else {
     list = ITEMS.filter(x => (type==='mix' || x.type===type) && (chapter==='全部' || x.chapter===chapter) && (origin==='全部' || x.origin===origin));
@@ -612,7 +685,7 @@ function startSession(opts){
   if(mode !== 'mock' && state.shuffle && type !== 'mock') list = shuffle(list);
   if(mode !== 'mock' && limit && limit !== 'all' && list.length > limit) list = list.slice(0, limit);
   const q = list.map(x=>x.id);
-  session = { mode, type, chapter, origin, queue:q, idx:0, answers:{}, multiSel:[], reveal:{}, fillDraft:{}, start:Date.now(), qStart:Date.now(), mock: mode==='mock' };
+  session = { mode, type, chapter, origin, plan:!!plan, queue:q, idx:0, answers:{}, multiSel:[], reveal:{}, fillDraft:{}, start:Date.now(), qStart:Date.now(), mock: mode==='mock' };
   state.current = session; persist();
   view = {name:'quiz'};
   markInteraction();
@@ -659,6 +732,7 @@ function recordAttempt(item, correct, ms, extra){
   } else if(state.wrong[item.id]){
     delete state.wrong[item.id]; state.mastered = (state.mastered||0)+1;
   }
+  if(planActive()) markPlanSeen(item);
   persist();
 }
 function mockSectionOf(id){
@@ -1138,7 +1212,7 @@ function renderMe(){
     <section class="card">
       <h3 style="font-size:16px">资料与范围</h3>
       <p class="small muted" style="margin-top:6px;line-height:1.7">题库核心来自你提供的 5 份南华课程资料：正常人体解剖学期考重点总结、系解应试快餐、人体解剖学题库、复习材料(2)、期末模拟习题1；共 441 道资料原题/改写。人工拓展与自动拓展都基于这些资料和《人体解剖学》第5版（顾晓松、吕广明主编，科学出版社）生成，属于复习提纲而非教材原文。没有收录或传播整本教材/整本题库的版权内容。</p>
-      <p class="small muted" style="margin-top:6px">题目来源标注：资料原题 ${ITEMS.filter(x=>x.origin==='资料原题').length} 道、资料改写 ${ITEMS.filter(x=>x.origin==='资料改写').length} 道、人工拓展 ${ITEMS.filter(x=>x.origin==='拓展').length} 道、自动拓展 ${ITEMS.filter(x=>x.origin==='自动拓展').length} 道。自动拓展题由程序按资料/教材原文生成，均附解析，但不是南华真题。</p>
+      <p class="small muted" style="margin-top:6px">题目来源标注：资料原题 ${ITEMS.filter(x=>x.origin==='资料原题').length} 道、资料改写 ${ITEMS.filter(x=>x.origin==='资料改写').length} 道、人工拓展 ${ITEMS.filter(x=>x.origin==='拓展').length} 道、自动拓展（资料） ${ITEMS.filter(x=>x.origin==='自动拓展·资料').length} 道、自动拓展（教材原文） ${ITEMS.filter(x=>x.origin==='自动拓展·教材原文').length} 道。自动拓展题由程序按资料/教材原文生成，均附解析，但不是南华真题。</p>
       <p class="small muted" style="margin-top:6px">关于南华大学近 10 年人体解剖学真题：目前没有检索到可公开核验的可靠来源，因此没有把任何题目标注成“南华真题”。如果你有本校真题，发给我即可继续补充。</p>
       <p class="small muted" style="margin-top:6px">版本 ${esc(META.version)} · 目标 40/100 · 内容仅供复习参考。 <a href="https://github.com/LMQ-Star/anatomy-review-40" target="_blank" rel="noopener" style="color:var(--accent)">GitHub 仓库</a></p>
     </section>
