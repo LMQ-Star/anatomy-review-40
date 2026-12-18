@@ -234,6 +234,11 @@ function copyText(text){
     navigator.clipboard.writeText(text).then(done).catch(()=>fallbackCopy(text));
   } else fallbackCopy(text);
 }
+function shareSite(){
+  const url = location.href;
+  if(navigator.share){ navigator.share({title:'人体解剖学 · 稳过 40', text:'南华大学大一药学系人体解剖学复习工具', url:url}).catch(()=>{}); }
+  else copyText(url);
+}
 function shareText(text, title){
   if(navigator.share){
     navigator.share({title:title||'人体解剖学复习总结', text:text}).catch(()=>{});
@@ -1088,13 +1093,14 @@ function renderMe(){
     <section class="card">
       <h3 style="font-size:16px">使用说明</h3>
       <p class="small muted" style="margin-top:6px;line-height:1.7">• 选择题点选项立刻判分；多选题选完点“确认答案”。<br>• 判断、填空、名解、简答按自测卡处理，点“显示参考答案”后自评；系统会记录你的自评正确率和时间。<br>• 做错的题自动进错题本，重做正确后自动移出。<br>• 模拟考按 100 分制，客观题自动判分（60 分），主观题对照参考答案自评（40 分）；40 分及格。<br>• 想当 App 用：iPhone Safari 打开后点“分享 → 添加到主屏幕”。</p>
+      <div class="btn-row" style="margin-top:10px"><button class="btn primary" id="shareSite">分享给朋友</button><button class="btn" id="copySite">复制链接</button></div>
     </section>
     <section class="card">
       <h3 style="font-size:16px">资料与范围</h3>
       <p class="small muted" style="margin-top:6px;line-height:1.7">题库以你提供的 5 份资料为主：正常人体解剖学期考重点总结、系解应试快餐、人体解剖学题库、复习材料(2)、期末模拟习题1。教材要点按《人体解剖学》第5版（顾晓松、吕广明主编，科学出版社）章节整理，属于复习提纲而非教材原文。没有收录或传播整本教材/整本题库的版权内容。</p>
       <p class="small muted" style="margin-top:6px">题目来源标注：资料原题 ${ITEMS.filter(x=>x.origin==='资料原题').length} 道、资料改写 ${ITEMS.filter(x=>x.origin==='资料改写').length} 道、拓展 ${ITEMS.filter(x=>x.origin==='拓展').length} 道。拓展题均附解析，但仍是仿写，不是南华真题。</p>
       <p class="small muted" style="margin-top:6px">关于南华大学近 10 年人体解剖学真题：目前没有检索到可公开核验的可靠来源，因此没有把任何题目标注成“南华真题”。如果你有本校真题，发给我即可继续补充。</p>
-      <p class="small muted" style="margin-top:6px">版本 ${esc(META.version)} · 目标 40/100 · 内容仅供复习参考。</p>
+      <p class="small muted" style="margin-top:6px">版本 ${esc(META.version)} · 目标 40/100 · 内容仅供复习参考。 <a href="https://github.com/LMQ-Star/anatomy-review-40" target="_blank" rel="noopener" style="color:var(--accent)">GitHub 仓库</a></p>
     </section>
     <div style="height:8px"></div>
   </div>`;
@@ -1125,6 +1131,8 @@ function renderMe(){
       }catch(err){ toast('文件格式不对'); }
     }).catch(()=>toast('读取失败'));
   });
+  const shareSiteBtn=$('#shareSite'); if(shareSiteBtn) shareSiteBtn.addEventListener('click', ()=>shareSite());
+  const copySiteBtn=$('#copySite'); if(copySiteBtn) copySiteBtn.addEventListener('click', ()=>copyText(location.href));
   $('#copyUsage').addEventListener('click', ()=>copyText('累计学习 '+fmtDuration(state.usage.totalSec)+'，今日 '+fmtDuration(state.usage.byDay[todayKey()]||0)+'，共答题 '+state.attempts.length+' 题，错题本 '+Object.keys(state.wrong).length+' 题。'));
   const cc=$('#clearCurrent'); if(cc) cc.addEventListener('click', ()=>{ if(confirm('确定放弃当前未完成的练习吗？')){ session=null; state.current=null; persist(); renderMe(); toast('已放弃'); } });
   $('#resetAll').addEventListener('click', ()=>{
