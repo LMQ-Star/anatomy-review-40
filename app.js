@@ -445,8 +445,9 @@ function renderHome(){
   $$('[data-home-type]').forEach(b=>b.addEventListener('click', ()=>{ menuSel={type:b.dataset.homeType, chapter:'全部', count:20}; view={name:'practice'}; render(); }));
 }
 function daysToExam(){
-  const target = new Date(state.examDate + 'T23:59:59');
-  const diff = Math.ceil((target - new Date()) / 86400000);
+  const target = new Date(state.examDate + 'T00:00:00');
+  const now = new Date(); now.setHours(0,0,0,0);
+  const diff = Math.round((target - now) / 86400000);
   if(diff > 1) return '距考试 ' + diff + ' 天';
   if(diff === 1) return '明天考试';
   if(diff === 0) return '今天考试';
