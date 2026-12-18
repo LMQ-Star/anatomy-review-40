@@ -1,5 +1,7 @@
 # 人体解剖学 · 稳过 40
 
+**在线地址：https://lmq-star.github.io/anatomy-review-40/**
+
 一个给 iPhone Safari 用的轻量复习网站（也可添加到主屏幕当 App 用）。
 
 ## 功能
