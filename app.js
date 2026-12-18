@@ -17,7 +17,9 @@ const TYPE_DESC = {
 };
 const TYPE_ICON = { single:'◉', multi:'☑', judge:'⚖', fill:'▭', term:'❖', short:'✎', mix:'✦' };
 const CHAPTERS = ['运动系统','内脏学','脉管系统','感觉器','神经系统'];
-const ORIGINS = ['资料原题','资料改写','拓展'];
+const ORIGINS = ['资料原题','资料改写','拓展','自动拓展'];
+function originLabel(o){ return o==='拓展' ? '人工拓展' : (o||'资料原题'); }
+function originClass(o){ return o==='资料原题' ? 'good' : (o==='自动拓展' ? 'warn' : 'soft'); }
 const STORE_KEY = 'anatomy_review_v1';
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
@@ -57,7 +59,7 @@ function typeName(t){ return TYPES[t] || (t==='mix' ? '混合' : '模拟考'); }
 
 function defaultState(){
   return {
-    v:1, examDate:'', theme:'auto', shuffle:true,
+    v:1, examDate:(META.examDate||'2026-12-23'), theme:'auto', shuffle:true,
     usage:{ totalSec:0, byDay:{} },
     attempts:[], wrong:{}, mastered:0,
     current:null, lastResult:null, lastMock:null, mockHistory:[],
@@ -78,6 +80,7 @@ function loadState(){
     out.wrong = out.wrong || {};
     out.attempts = Array.isArray(out.attempts) ? out.attempts : [];
     out.mockHistory = Array.isArray(out.mockHistory) ? out.mockHistory : [];
+    if(!out.examDate) out.examDate = (META.examDate||'2026-12-23');
     return out;
   }catch(e){ return defaultState(); }
 }
@@ -110,6 +113,9 @@ function applyTheme(){
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }
 applyTheme();
+let storageAsked=false;
+function requestPersistent(){ if(storageAsked) return; storageAsked=true; try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(e){} }
+document.addEventListener('pointerdown', requestPersistent, {once:true});
 if(window.matchMedia){ try{ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{ if((state.theme||'auto')==='auto') applyTheme(); }); }catch(e){} }
 
 // 番茄钟
@@ -515,7 +521,7 @@ function renderPracticeMenu(){
     <div>
       <div class="section-head"><h2>来源</h2><span class="small muted">资料题 / 改写 / 拓展</span></div>
       <div class="chips" style="margin-top:9px">
-        ${['全部',...ORIGINS].map(o=>`<button class="chip ${menuSel.origin===o?'active':''}" data-origin="${esc(o)}">${esc(o)}</button>`).join('')}
+        ${['全部',...ORIGINS].map(o=>`<button class="chip ${menuSel.origin===o?'active':''}" data-origin="${esc(o)}">${esc(originLabel(o))}</button>`).join('')}
       </div>
     </div>
     <div class="card start-card">
@@ -528,6 +534,7 @@ function renderPracticeMenu(){
       <button class="btn block" id="mixedStart">混合 20 题（选择/判断/填空等）</button>
       <button class="btn block" id="smartStart">智能组卷 20 题（错题和薄弱点优先）</button>
       <div class="small muted">判断/填空/名解/简答会以“自测卡”出现，点击后显示参考答案，由你自评对错。</div>
+      <div class="small muted">自动拓展题由程序从资料原文挖空/判断生成，适合加量巩固；考前建议先刷“资料原题、资料改写、人工拓展”。</div>
     </div>
   </div>`;
   $$('[data-type]').forEach(b=>b.addEventListener('click', ()=>{ menuSel.type=b.dataset.type; renderPracticeMenu(); }));
@@ -548,9 +555,19 @@ function startPractice(){
 }
 function startRandom(n=20, origin='全部'){
   if(session && !confirm('还有未完成的练习，重新开始会放弃它，确定继续吗？')) return;
-  let list = ITEMS.filter(x=>origin==='全部'||x.origin===origin).slice().sort((a,b)=>a.order-b.order);
-  if(state.shuffle) list = shuffle(list);
-  const ids = list.slice(0, n).map(x=>x.id);
+  const pool = ITEMS.filter(x=>origin==='全部'||x.origin===origin);
+  const byType = {};
+  TYPE_LIST.forEach(t=>{ byType[t] = state.shuffle ? shuffle(pool.filter(x=>x.type===t)) : pool.filter(x=>x.type===t).sort((a,b)=>a.order-b.order); });
+  const ids=[]; let guard=0;
+  while(ids.length<n && guard<200){
+    let added=false;
+    for(const t of TYPE_LIST){
+      if(ids.length>=n) break;
+      if(byType[t] && byType[t].length){ ids.push(byType[t].shift().id); added=true; }
+    }
+    if(!added) break;
+    guard++;
+  }
   startSession({type:'mix', chapter:'全部', ids, mode:'practice', origin});
 }
 function startSmart(n=20){
@@ -559,7 +576,8 @@ function startSmart(n=20){
   const attempted = new Set((state.attempts||[]).map(a=>a.q));
   const wrongSet = new Set(Object.keys(state.wrong||{}));
   const weak = new Set(s.chapters.filter(x=>x.acc!==null && x.n>=2 && x.acc<0.75).map(x=>x.ch));
-  const pool = ITEMS.slice(); const picked=[];
+  const flow = ITEMS.filter(x=>x.origin!=='自动拓展');
+  const pool = (flow.length ? flow : ITEMS).slice(); const picked=[];
   while(picked.length<n && pool.length){
     let total=0; const weights = pool.map(x=>{
       let w=1;
@@ -646,6 +664,23 @@ function mockSectionOf(id){
   for(const sec of MOCK.sections) if(sec.items.includes(id)) return sec;
   return null;
 }
+function bookExtendHtml(item){
+  const books = NOTES.filter(n=>String(n.source).includes('教材补充'));
+  if(!books.length) return '';
+  const clean = s => String(s||'').replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g,'');
+  const q = clean((item.stem||'') + ' ' + ((item.options||[]).join(' ')) + ' ' + (item.ans||''));
+  let best=null, bestScore=-1;
+  for(const n of books){
+    let sc = 0;
+    if(n.chapter===item.chapter) sc += 10;
+    const t = clean((n.title||'') + (n.body||''));
+    for(let i=0;i<q.length-1;i++){ if(t.includes(q.slice(i,i+2))) sc++; }
+    if(sc>bestScore){ bestScore=sc; best=n; }
+  }
+  if(!best) return '';
+  return '<details class="fold" style="margin-top:10px"><summary>📘 教材拓展（第5版）</summary><div class="fold-body"><b>'+esc(best.title)+'</b><br>'+esc(best.body)+'</div></details>';
+}
+
 function renderQuiz(){
   if(!session){ view={name:'home'}; render(); return; }
   if(session.idx >= session.queue.length){ if(session.mode==='mock') submitMock(); else finishSession(); return; }
@@ -692,10 +727,12 @@ function renderQuiz(){
       body += '<div class="quiz-actions"><button class="btn primary" id="revealFlash">显示参考答案</button></div>';
     } else if(!done){
       body += '<div class="answer-box"><div class="ab-label">参考答案</div>'+esc(item.ans)+'</div>';
+      if(item.explain) body += '<div class="fb-explain"><b>解析</b><br>'+esc(item.explain)+'</div>';
       if(item.type==='fill' && session.fillDraft[item.id]) body += '<div class="q-hint">你写的是：'+esc(session.fillDraft[item.id])+'</div>';
       body += '<div class="self-row"><button class="btn" id="selfBad">没记住</button><button class="btn teal" id="selfGood">记住了</button></div>';
     } else {
       body += '<div class="answer-box"><div class="ab-label">参考答案</div>'+esc(item.ans)+'</div>';
+      if(item.explain) body += '<div class="fb-explain"><b>解析</b><br>'+esc(item.explain)+'</div>';
       body += '<div class="feedback '+(ans.correct?'good':'bad')+'"><div class="fb-title">'+(ans.correct?'记住了':'再看看')+'</div><div class="fb-line">已记入学习统计。</div></div>';
     }
     body += '</div>';
@@ -708,6 +745,7 @@ function renderQuiz(){
       (item.explain ? '<div class="fb-explain"><b>解析</b><br>'+esc(item.explain)+'</div>' : '')+
       '</div>';
   }
+  const ext = (!isMock && (done || revealed)) ? bookExtendHtml(item) : '';
   const canNext = isMock ? true : done;
   const nextLabel = session.idx + 1 >= session.queue.length ? (isMock ? '交卷' : '查看结果') : '下一题';
   const progress = Math.round((session.idx) / session.queue.length * 100);
@@ -725,13 +763,14 @@ function renderQuiz(){
       <div class="q-meta">
         <span class="pill soft">${TYPE_ICON[item.type]||''} ${TYPES[item.type]||'题目'}</span>
         <span class="pill soft">${esc(item.chapter)}</span>
-        <span class="pill ${item.origin==='拓展'?'warn':(item.origin==='资料原题'?'good':'soft')}">${esc(item.origin||'资料原题')}</span>
+        <span class="pill ${originClass(item.origin)}">${esc(originLabel(item.origin))}</span>
         ${item.mock && !isMock ? '<span class="pill warn">模拟题</span>' : ''}
         <span class="qm">${isMock ? '' : esc(item.source)}</span>
       </div>
       <div class="q-stem ${item.type==='term'||item.type==='short'?'flash':''}">${esc(item.stem)}</div>
       ${body}
       ${feedback}
+      ${ext}
     </div>
     <div class="quiz-actions">
       ${canNext ? '<button class="btn primary" id="nextQ">'+nextLabel+'</button>' : '<button class="btn primary" id="nextQ" disabled>作答后继续</button>'}
@@ -978,7 +1017,7 @@ function renderWrong(){
   <div class="page">
     <div class="quiz-top"><button class="back" id="pageBack">‹</button><div class="meta"><b>错题本</b><span>${ids.length} 题待订正</span></div></div>
     ${ids.length ? `<div class="btn-row"><button class="btn primary" id="retryAll">重练全部错题</button><button class="btn danger" id="clearWrong">清空</button></div>` : ''}
-    ${ids.length ? `<div class="wrong-list">${ids.map(id=>{ const it=BY_ID.get(id); return `<div class="wrong-item"><div class="q-meta" style="margin-bottom:5px"><span class="pill soft">${TYPES[it.type]||''}</span><span class="pill soft">${esc(it.chapter)}</span><span class="pill ${it.origin==='拓展'?'warn':(it.origin==='资料原题'?'good':'soft')}">${esc(it.origin||'资料原题')}</span></div><div class="wi-stem">${esc(it.stem)}</div><div class="wi-ans">正确答案：${esc(correctText(it))}</div>${it.explain?`<div class="wi-why">${esc(it.explain)}</div>`:''}</div>`; }).join('')}</div>` : '<div class="card" style="text-align:center"><h3>错题本是空的</h3><p class="small muted" style="margin-top:5px">做错的题会自动出现在这里；重做正确后自动移出。</p></div>'}
+    ${ids.length ? `<div class="wrong-list">${ids.map(id=>{ const it=BY_ID.get(id); return `<div class="wrong-item"><div class="q-meta" style="margin-bottom:5px"><span class="pill soft">${TYPES[it.type]||''}</span><span class="pill soft">${esc(it.chapter)}</span><span class="pill ${originClass(it.origin)}">${esc(originLabel(it.origin))}</span></div><div class="wi-stem">${esc(it.stem)}</div><div class="wi-ans">正确答案：${esc(correctText(it))}</div>${it.explain?`<div class="wi-why">${esc(it.explain)}</div>`:''}</div>`; }).join('')}</div>` : '<div class="card" style="text-align:center"><h3>错题本是空的</h3><p class="small muted" style="margin-top:5px">做错的题会自动出现在这里；重做正确后自动移出。</p></div>'}
   </div>`;
   $('#pageBack').addEventListener('click', ()=>{ view={name:'home'}; render(); });
   if($('#retryAll')) $('#retryAll').addEventListener('click', ()=>startWrong());
@@ -1064,7 +1103,7 @@ function renderStats(){
     <section class="card"><h3 style="font-size:16px">近 7 天学习时长</h3><div class="day-chart">${dayHtml}</div><p class="small muted" style="margin-top:6px">单位：分钟；数据只统计本机浏览器内的学习时间。</p></section>
     <section class="card"><h3 style="font-size:16px">章节正确率</h3><div class="bars">${chapterRows}</div></section>
     <section class="card"><h3 style="font-size:16px">题型正确率</h3><div class="bars">${typeRows}</div></section>
-    <section class="card"><h3 style="font-size:16px">题目来源正确率</h3><div class="bars">${ORIGINS.map(o=>{ const v=s.byOrigin[o]||{n:0,c:0}; const acc=v.n?v.c/v.n:null; return `<div class="bar-row"><span class="name">${o}</span><div class="bar-track"><i style="width:${acc==null?0:acc*100}%"></i></div><span class="val">${v.n?pct(acc)+' · '+v.n+'题':'—'}</span></div>`; }).join('')}</div><p class="small muted" style="margin-top:8px">资料原题=你发来的 5 份资料；资料改写=把资料中的单选考点改成填空自测；拓展=按同难度仿写、并写明解析的题。</p></section>
+    <section class="card"><h3 style="font-size:16px">题目来源正确率</h3><div class="bars">${ORIGINS.map(o=>{ const v=s.byOrigin[o]||{n:0,c:0}; const acc=v.n?v.c/v.n:null; return `<div class="bar-row"><span class="name">${esc(originLabel(o))}</span><div class="bar-track"><i style="width:${acc==null?0:acc*100}%"></i></div><span class="val">${v.n?pct(acc)+' · '+v.n+'题':'—'}</span></div>`; }).join('')}</div><p class="small muted" style="margin-top:8px">资料原题/改写来自你提供的南华课程资料；人工拓展是按同难度仿写；自动拓展是程序从资料/教材原文生成的变式，答案均据原文。考前优先做前三类。</p></section>
     <section class="card"><div class="section-head"><h2>学情总结</h2><span style="display:flex;gap:6px"><button class="btn small ghost" id="statShare">分享</button><button class="btn small ghost" id="statCopy">复制</button></span></div><p style="margin-top:10px;white-space:pre-line;font-size:14px">${esc(summary)}</p></section>
     ${mocks.length ? `<section class="card"><h3 style="font-size:16px">最近模拟考</h3><div class="bars">${mocks.map(m=>`<div class="bar-row"><span class="name">${new Date(m.ts).toLocaleDateString('zh-CN')}</span><div class="bar-track"><i style="width:${Math.min(100,m.total||0)}%"></i></div><span class="val">${m.total==null?'未自评':m.total+'/100'}</span></div>`).join('')}</div></section>` : ''}
     <div style="height:8px"></div>
@@ -1079,14 +1118,14 @@ function renderMe(){
   <div class="page">
     <h2 style="font-size:24px;letter-spacing:-.3px">我的</h2>
     <section class="card">
-      <div class="row"><div><div class="row-t">考试日期</div><div class="row-s">首页显示倒计时；不填也可以</div></div><input type="date" id="examDate" value="${esc(state.examDate||'')}"></div>
+      <div class="row"><div><div class="row-t">考试日期</div><div class="row-s">默认 12 月 23 日，可按实际考试修改</div></div><input type="date" id="examDate" value="${esc(state.examDate||'')}"></div>
       <div class="row"><div><div class="row-t">外观</div><div class="row-s">跟随系统 / 浅色 / 深色</div></div><select id="themeSel"><option value="auto" ${state.theme==='auto'?'selected':''}>跟随系统</option><option value="light" ${state.theme==='light'?'selected':''}>浅色</option><option value="dark" ${state.theme==='dark'?'selected':''}>深色</option></select></div>
       <div class="row"><div><div class="row-t">随机顺序</div><div class="row-s">关闭后按题号顺序出题</div></div><input type="checkbox" id="shuffleMe" class="switch" ${state.shuffle?'checked':''}></div>
     </section>
     <section class="card">
       <h3 style="font-size:16px">数据与备份</h3>
-      <p class="small muted" style="margin-top:4px">记录只存在这台设备的浏览器里，不上传。换设备或清理浏览器前先导出备份。</p>
-      <div class="btn-row" style="margin-top:10px"><button class="btn" id="exportData">导出备份</button><label class="btn file-btn">导入备份<input type="file" id="importData" accept=".json,application/json"></label></div>
+      <p class="small muted" style="margin-top:4px">每次答题、切换题目会自动保存在这台设备的浏览器里，不上传。换设备或清理浏览器前先导出备份。</p>
+      <div class="btn-row" style="margin-top:10px"><button class="btn primary" id="saveNow">立即保存</button><button class="btn" id="exportData">导出备份</button><label class="btn file-btn">导入备份<input type="file" id="importData" accept=".json,application/json"></label></div>
       <div class="btn-row" style="margin-top:10px"><button class="btn" id="copyUsage">复制使用时长</button><button class="btn" id="clearCurrent" ${session?'':'disabled'}>放弃当前练习</button></div>
       <button class="btn danger block" id="resetAll" style="margin-top:10px">清空全部记录</button>
     </section>
@@ -1097,8 +1136,8 @@ function renderMe(){
     </section>
     <section class="card">
       <h3 style="font-size:16px">资料与范围</h3>
-      <p class="small muted" style="margin-top:6px;line-height:1.7">题库以你提供的 5 份资料为主：正常人体解剖学期考重点总结、系解应试快餐、人体解剖学题库、复习材料(2)、期末模拟习题1。教材要点按《人体解剖学》第5版（顾晓松、吕广明主编，科学出版社）章节整理，属于复习提纲而非教材原文。没有收录或传播整本教材/整本题库的版权内容。</p>
-      <p class="small muted" style="margin-top:6px">题目来源标注：资料原题 ${ITEMS.filter(x=>x.origin==='资料原题').length} 道、资料改写 ${ITEMS.filter(x=>x.origin==='资料改写').length} 道、拓展 ${ITEMS.filter(x=>x.origin==='拓展').length} 道。拓展题均附解析，但仍是仿写，不是南华真题。</p>
+      <p class="small muted" style="margin-top:6px;line-height:1.7">题库核心来自你提供的 5 份南华课程资料：正常人体解剖学期考重点总结、系解应试快餐、人体解剖学题库、复习材料(2)、期末模拟习题1；共 441 道资料原题/改写。人工拓展与自动拓展都基于这些资料和《人体解剖学》第5版（顾晓松、吕广明主编，科学出版社）生成，属于复习提纲而非教材原文。没有收录或传播整本教材/整本题库的版权内容。</p>
+      <p class="small muted" style="margin-top:6px">题目来源标注：资料原题 ${ITEMS.filter(x=>x.origin==='资料原题').length} 道、资料改写 ${ITEMS.filter(x=>x.origin==='资料改写').length} 道、人工拓展 ${ITEMS.filter(x=>x.origin==='拓展').length} 道、自动拓展 ${ITEMS.filter(x=>x.origin==='自动拓展').length} 道。自动拓展题由程序按资料/教材原文生成，均附解析，但不是南华真题。</p>
       <p class="small muted" style="margin-top:6px">关于南华大学近 10 年人体解剖学真题：目前没有检索到可公开核验的可靠来源，因此没有把任何题目标注成“南华真题”。如果你有本校真题，发给我即可继续补充。</p>
       <p class="small muted" style="margin-top:6px">版本 ${esc(META.version)} · 目标 40/100 · 内容仅供复习参考。 <a href="https://github.com/LMQ-Star/anatomy-review-40" target="_blank" rel="noopener" style="color:var(--accent)">GitHub 仓库</a></p>
     </section>
@@ -1107,6 +1146,7 @@ function renderMe(){
   $('#examDate').addEventListener('change', (e)=>{ state.examDate=e.target.value; persist(); toast(state.examDate?'考试日期已保存':'已清除考试日期'); });
   $('#themeSel').addEventListener('change', (e)=>{ state.theme=e.target.value; applyTheme(); persist(); });
   $('#shuffleMe').addEventListener('change', (e)=>{ state.shuffle=e.target.checked; persist(); });
+  const sn=$('#saveNow'); if(sn) sn.addEventListener('click', ()=>{ persist(); toast('已保存到本机'); });
   $('#exportData').addEventListener('click', ()=>{
     const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
     const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='解剖复习备份-'+todayKey()+'.json';
