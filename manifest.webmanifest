@@ -1,0 +1,16 @@
+{
+  "name": "人体解剖学 · 稳过40",
+  "short_name": "解剖稳过40",
+  "description": "人体解剖学期末复习：选择题、判断、填空、名解、简答、错题本、用时统计和学情总结。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f5fb",
+  "theme_color": "#1463ff",
+  "lang": "zh-CN",
+  "icons": [
+    {"src": "icon-180.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
