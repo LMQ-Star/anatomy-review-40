@@ -17,7 +17,7 @@ window.__DATA__ = {
       ans: 'A',                // multi 用 'ABC'；judge 用 '对'/'错'；其他用答案文本
       explain: '解析',
       source: '资料来源',
-      origin: '拓展',            // 资料原题 / 资料改写 / 拓展
+      origin: '拓展',            // 资料原题 / 资料改写 / 拓展 / 自动拓展
       order: 700
     }
   ],
