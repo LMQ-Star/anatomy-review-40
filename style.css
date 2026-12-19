@@ -238,3 +238,29 @@ details.fold .fold-body{padding:0 13px 13px;font-size:14px;line-height:1.7;white
 .focus-card .btn.primary{background:#fff;color:var(--accent);border-color:#fff}
 .focus-card .btn:not(.primary){background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.3);color:#fff}
 @media (max-width:360px){.focus-time{font-size:54px}}
+/* 可交互的教材标注 */
+.term-link{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px;cursor:pointer}
+.hl-num{color:var(--warn);font-weight:700;border-bottom:2px dotted rgba(180,107,5,.75)}
+.hl-key{color:var(--accent2);font-weight:700;border-bottom:2px dashed rgba(12,143,128,.75)}
+.hl-neg{color:var(--bad);font-weight:700;text-decoration:underline wavy var(--bad);text-underline-offset:3px}
+.option.wrong .txt{text-decoration:line-through;text-decoration-thickness:1.5px}
+.legend{display:flex;flex-wrap:wrap;gap:7px 12px;font-size:11px;color:var(--muted);line-height:1.5;margin:7px 1px 2px}
+.legend .lg{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.legend .term-demo{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.legend s{color:var(--muted)}
+.sheet-backdrop{position:fixed;inset:0;background:rgba(8,18,40,.52);z-index:120;display:flex;align-items:flex-end;justify-content:center;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
+.sheet-backdrop[hidden]{display:none}
+.sheet-card{width:100%;max-width:680px;max-height:72vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px 16px 16px;box-shadow:0 20px 60px rgba(0,0,0,.28)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sheet-head b{font-size:20px;color:var(--accent)}
+.sheet-close{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card2);font-size:20px;line-height:1;color:var(--muted)}
+.sheet-body{font-size:15px;line-height:1.75;white-space:pre-line;margin-top:10px;color:var(--text)}
+.sheet-src{font-size:11px;color:var(--muted);margin-top:10px}
+body.sheet-open{overflow:hidden}
+/* 教材知识点勾选与过关 */
+.kp-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.kp-row{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.6;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:9px 10px;cursor:pointer}
+.kp-row input[type=checkbox]{flex:0 0 auto;width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
+.kp-row .kp-text{flex:1;min-width:0}
+.kp-row .pill{font-size:10px;padding:2px 6px;vertical-align:middle}
+.kp-row button{flex:0 0 auto}
