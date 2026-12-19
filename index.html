@@ -19,6 +19,13 @@
     <main id="main" aria-live="polite"><div style="padding:24px 16px;color:#6a768e;font-size:14px">正在加载复习内容… 如果一直停在这里，请刷新或换 Safari 打开。</div></main>
     <nav id="tabbar" aria-label="底部导航"></nav>
   </div>
+  <div id="termSheet" class="sheet-backdrop" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="termSheetTitle">
+      <div class="sheet-head"><b id="termSheetTitle"></b><button id="termSheetClose" class="sheet-close" aria-label="关闭">×</button></div>
+      <div id="termSheetBody" class="sheet-body"></div>
+      <div id="termSheetSrc" class="sheet-src"></div>
+    </div>
+  </div>
   <div id="toast" role="status"></div>
   <script src="data.js"></script>
   <script src="app.js"></script>
