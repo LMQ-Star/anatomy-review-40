@@ -264,3 +264,5 @@ body.sheet-open{overflow:hidden}
 .kp-row .kp-text{flex:1;min-width:0}
 .kp-row .pill{font-size:10px;padding:2px 6px;vertical-align:middle}
 .kp-row button{flex:0 0 auto}
+.q-key{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:12px;color:var(--muted);margin:8px 0 2px}
+.q-key .term-link{font-size:13px}
