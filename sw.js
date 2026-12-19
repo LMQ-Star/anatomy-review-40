@@ -1,4 +1,4 @@
-const CACHE = 'anatomy-review-v3';
+const CACHE = 'anatomy-review-v4';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './data.js', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
