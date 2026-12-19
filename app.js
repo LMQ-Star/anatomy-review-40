@@ -67,6 +67,27 @@ function annotate(raw){
   if(last<text.length) out+=highlightPlain(text.slice(last));
   return out;
 }
+function keyTermOf(item){
+  if(item._keyTerm && GLOSSARY.has(item._keyTerm)) return item._keyTerm;
+  const primary=[item.stem, ...(item.options||[])].join(' ');
+  const secondary=[item.ans||'', item.explain||''].join(' ');
+  let found='';
+  for(const t of TERM_KEYS){
+    if(primary.includes(t)){ found=t; break; }
+  }
+  if(!found){
+    for(const t of TERM_KEYS){
+      if(secondary.includes(t)){ found=t; break; }
+    }
+  }
+  if(!found){
+    if(GLOSSARY.has(item.chapter)) found=item.chapter;
+    else if(GLOSSARY.has('人体解剖学')) found='人体解剖学';
+    else found='运动系统';
+  }
+  item._keyTerm=found;
+  return found;
+}
 function legendHtml(){
   return '<div class="legend"><span class="lg"><span class="term-demo">重点名词</span> 点按看解释</span><span class="lg"><span class="hl-num">15cm</span> 数字/距离</span><span class="lg"><span class="hl-key">最窄</span> 高频结论</span><span class="lg"><span class="hl-neg">不属于</span> 易错/否定</span><span class="lg"><s>错误选项</s> 删除线</span></div>';
 }
@@ -965,6 +986,7 @@ function renderQuiz(){
         <span class="qm">${isMock ? '' : esc(item.source)}</span>
       </div>
       <div class="q-stem ${item.type==='term'||item.type==='short'?'flash':''}">${annotate(item.stem)}</div>
+      <div class="q-key">本题关键词：<span class="term-link" data-term="${esc(keyTermOf(item))}" role="button" tabindex="0">${esc(keyTermOf(item))}</span></div>
       ${body}
       ${feedback}
       ${ext}
